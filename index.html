@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Give Gift 金鑰管理系統</title>
+    <style>
+        body { font-family: 'Helvetica', sans-serif; background-color: #f4f7f6; padding: 20px; }
+        .container { max-width: 500px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #333; }
+        input, button { width: 100%; padding: 10px; margin: 10px 0; border-radius: 5px; border: 1px solid #ddd; box-sizing: border-box; }
+        button { background-color: #007bff; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #0056b3; }
+        .section { display: none; }
+        .active { display: block; }
+        .tabs button { width: 48%; display: inline-block; background-color: #ddd; color: #333; }
+        .tabs button.active-tab { background-color: #007bff; color: white; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Give Gift 金鑰管理系統</h2>
+    
+    <div class="tabs">
+        <button id="tab-gen" class="active-tab" onclick="switchTab('generate')">生成金鑰</button>
+        <button id="tab-ver" onclick="switchTab('verify')">驗證與核銷</button>
+    </div>
+
+    <div id="generate-section" class="section active">
+        <h3>創建新禮品卡</h3>
+        <input type="text" id="gen-order" placeholder="輸入網頁訂單號碼">
+        <input type="number" id="gen-amount" placeholder="輸入禮品卡金額 (HKD)">
+        <button onclick="generateKey()">生成金鑰</button>
+        <p id="gen-result" style="color: green; font-weight: bold; text-align: center;"></p>
+    </div>
+
+    <div id="verify-section" class="section">
+        <h3>驗證客戶金鑰</h3>
+        <input type="text" id="ver-order" placeholder="輸入網頁訂單號碼">
+        <input type="text" id="ver-key" placeholder="輸入8碼金鑰">
+        <button onclick="verifyKey()">驗證</button>
+        
+        <div id="ver-result" style="display: none; background: #eef; padding: 10px; margin-top: 10px; border-radius: 5px;">
+            <p><strong>狀態：</strong><span id="res-status"></span></p>
+            <p><strong>金額：</strong>HKD <span id="res-amount"></span></p>
+            <button id="btn-use" onclick="useKey()" style="background-color: #dc3545; display: none;">確定已使用 (核銷)</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ⚠️ 貼上您的 Google Apps Script 網址
+    const API_URL = "https://script.google.com/macros/library/d/1aqzBO0CKB46U2_M4MJxy-7hE4D5d172ciPPmkkInwwk2uUEGOi3znW5o/1"; 
+    let currentRow = 0; // 記錄當前驗證成功的行數供核銷使用
+
+    function switchTab(tab) {
+        document.getElementById('generate-section').classList.remove('active');
+        document.getElementById('verify-section').classList.remove('active');
+        document.getElementById('tab-gen').classList.remove('active-tab');
+        document.getElementById('tab-ver').classList.remove('active-tab');
+        
+        if(tab === 'generate') {
+            document.getElementById('generate-section').classList.add('active');
+            document.getElementById('tab-gen').classList.add('active-tab');
+        } else {
+            document.getElementById('verify-section').classList.add('active');
+            document.getElementById('tab-ver').classList.add('active-tab');
+        }
+    }
+
+    async function generateKey() {
+        const orderId = document.getElementById('gen-order').value;
+        const amount = document.getElementById('gen-amount').value;
+        if(!orderId || !amount) return alert("請填寫完整資訊！");
+
+        document.getElementById('gen-result').innerText = "生成中...";
+        
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: "generate", orderId: orderId, amount: amount })
+        });
+        const data = await response.json();
+        
+        if(data.success) {
+            document.getElementById('gen-result').innerText = `✅ 成功！金鑰：${data.key}`;
+        } else {
+            document.getElementById('gen-result').innerText = `❌ 錯誤：${data.message}`;
+            document.getElementById('gen-result').style.color = "red";
+        }
+    }
+
+    async function verifyKey() {
+        const orderId = document.getElementById('ver-order').value;
+        const key = document.getElementById('ver-key').value;
+        if(!orderId || !key) return alert("請填寫完整資訊！");
+
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: "verify", orderId: orderId, key: key })
+        });
+        const data = await response.json();
+
+        const resDiv = document.getElementById('ver-result');
+        if(data.success) {
+            resDiv.style.display = "block";
+            document.getElementById('res-status').innerText = data.status === "Available" ? "🟢 可使用" : "🔴 已核銷";
+            document.getElementById('res-amount').innerText = data.amount;
+            
+            if(data.status === "Available") {
+                document.getElementById('btn-use').style.display = "block";
+                currentRow = data.row; // 記錄要核銷的行數
+            } else {
+                document.getElementById('btn-use').style.display = "none";
+            }
+        } else {
+            alert("❌ " + data.message);
+            resDiv.style.display = "none";
+        }
+    }
+
+    async function useKey() {
+        if(!confirm("確定要核銷此禮品卡嗎？操作無法復原。")) return;
+
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: "use", row: currentRow })
+        });
+        const data = await response.json();
+
+        if(data.success) {
+            alert("✅ 核銷成功！");
+            document.getElementById('btn-use').style.display = "none";
+            document.getElementById('res-status').innerText = "🔴 已核銷";
+        } else {
+            alert("❌ 核銷失敗：" + data.message);
+        }
+    }
+</script>
+
+</body>
+</html>
